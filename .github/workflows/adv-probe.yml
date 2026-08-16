@@ -1,0 +1,53 @@
+name: adv-probe
+
+# Disposable probe lane on the fork. Secretless: no secrets are referenced, the
+# checkout is a plain public clone pinned to an exact 40-character SHA, and the
+# toolchain image is pinned by digest.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Exact 40-character commit SHA to check out"
+        required: true
+      filter:
+        description: "swift test --filter pattern"
+        required: true
+        default: "GraphQueryMovingWindowOrderTests"
+
+permissions:
+  contents: read
+
+jobs:
+  tier0:
+    name: Tier 0 probe (Linux, Swift 6.2)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    container:
+      image: swift@sha256:af60747ab483a0dbaa6362202c7bb08efec27bc69324e942f2bc8296f2d2d3f9
+    env:
+      PROBE_SHA: ${{ inputs.sha }}
+      PROBE_FILTER: ${{ inputs.filter }}
+    steps:
+      - name: Check out the exact SHA
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          git clone --quiet https://github.com/Nitjsefnie/BlazeDB.git repo
+          cd repo
+          git checkout --detach "$PROBE_SHA"
+          echo "PROVENANCE_REQUESTED=$PROBE_SHA"
+          echo "PROVENANCE_HEAD=$(git rev-parse HEAD)"
+          test "$(git rev-parse HEAD)" = "$PROBE_SHA"
+          git log -1 --format='PROVENANCE_SUBJECT=%s'
+          echo "PROVENANCE_TREE=$(git rev-parse HEAD^{tree})"
+          echo "PROVENANCE_DIRTY=[$(git status --porcelain)]"
+
+      - name: Swift version
+        run: swift --version
+
+      - name: Tier 0 probe
+        working-directory: repo
+        run: |
+          set -euo pipefail
+          BLAZEDB_TEST_SCOPE=tier0 swift test --filter "$PROBE_FILTER"
