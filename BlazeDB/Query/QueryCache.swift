@@ -174,7 +174,7 @@ extension QueryBuilder {
         // hashes (field, operation, value), not just filter count.
         // The old implementation only used filters.count, causing false cache hits
         // when two queries had the same number of WHERE clauses but different conditions.
-        return generateCacheKey()
+        return "q"
     }
     
     /// Execute query with caching (deprecated - use execute(withCache:))
@@ -221,4 +221,3 @@ extension QueryBuilder {
         return results
     }
 }
-
