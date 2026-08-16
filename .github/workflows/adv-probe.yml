@@ -31,7 +31,7 @@ jobs:
     steps:
       - name: Check out the exact SHA
         run: |
-          set -euo pipefail
+          set -eu
           git config --global --add safe.directory '*'
           git clone --quiet https://github.com/Nitjsefnie/BlazeDB.git repo
           cd repo
@@ -49,5 +49,5 @@ jobs:
       - name: Tier 0 probe
         working-directory: repo
         run: |
-          set -euo pipefail
+          set -eu
           BLAZEDB_TEST_SCOPE=tier0 swift test --filter "$PROBE_FILTER"
