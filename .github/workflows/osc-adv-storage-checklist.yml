@@ -1,0 +1,66 @@
+name: osc-adv-storage-checklist
+
+# Generic exact-ref storage-checklist wrapper on the fork default branch.
+# Manual only. Runs the repository storage-change checklist's two literal
+# required commands — ./Scripts/preflight.sh and ./dev tier0 — against the
+# exact requested ref, from the exact checked-out tree. Secretless: the
+# checkout is a plain public clone resolved to an exact 40-character SHA and
+# no credentials are persisted.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: "Branch, tag, or 40-character SHA to validate"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Storage checklist — preflight + dev tier0
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      TARGET_REF: ${{ inputs.target_ref }}
+    steps:
+      - name: Clone and check out the requested ref
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          git clone --quiet "${{ github.server_url }}/${{ github.repository }}.git" repo
+          cd repo
+          git checkout --detach "$TARGET_REF"
+          RESOLVED="$(git rev-parse HEAD)"
+          test "${#RESOLVED}" -eq 40
+          test "$(git rev-parse HEAD)" = "$RESOLVED"
+          echo "PROVENANCE_REQUESTED<<REQUESTED_EOF"
+          printf '%s\n' "$TARGET_REF"
+          echo "REQUESTED_EOF"
+          echo "PROVENANCE_RESOLVED=$RESOLVED"
+          git log -1 --format='PROVENANCE_SUBJECT=%s'
+          echo "PROVENANCE_TREE=$(git rev-parse HEAD^{tree})"
+          echo "PROVENANCE_DIRTY=[$(git status --porcelain)]"
+
+      - name: Setup Swift 6.2
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.2"
+
+      - name: Swift version
+        working-directory: repo
+        run: swift --version
+
+      - name: Storage checklist step 1 — preflight
+        working-directory: repo
+        run: |
+          set -euo pipefail
+          ./Scripts/preflight.sh
+
+      - name: Storage checklist step 2 — dev tier0
+        working-directory: repo
+        run: |
+          set -euo pipefail
+          ./dev tier0
