@@ -1,0 +1,58 @@
+name: osc-preflight
+
+# Generic exact-ref preflight wrapper on the fork default branch. Secretless:
+# no secrets are referenced, the checkout is a plain public clone resolved to an
+# exact 40-character SHA, and the required gate is the repository's literal
+# ./Scripts/preflight.sh with no narrower command substituted.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: "Branch, tag, or 40-character SHA to preflight"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Repository preflight (Linux, Swift 6.2)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      TARGET_REF: ${{ inputs.target_ref }}
+    steps:
+      - name: Clone and check out the requested ref
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          git clone --quiet "${{ github.server_url }}/${{ github.repository }}.git" repo
+          cd repo
+          git checkout --detach "$TARGET_REF"
+          RESOLVED="$(git rev-parse HEAD)"
+          test "${#RESOLVED}" -eq 40
+          test "$(git rev-parse HEAD)" = "$RESOLVED"
+          echo "PROVENANCE_REQUESTED<<REQUESTED_EOF"
+          printf '%s\n' "$TARGET_REF"
+          echo "REQUESTED_EOF"
+          echo "PROVENANCE_RESOLVED=$RESOLVED"
+          git log -1 --format='PROVENANCE_SUBJECT=%s'
+          echo "PROVENANCE_TREE=$(git rev-parse HEAD^{tree})"
+          echo "PROVENANCE_DIRTY=[$(git status --porcelain)]"
+
+      - name: Setup Swift 6.2
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.2"
+
+      - name: Swift version
+        working-directory: repo
+        run: swift --version
+
+      - name: Repository preflight gate
+        working-directory: repo
+        run: |
+          set -euo pipefail
+          ./Scripts/preflight.sh
