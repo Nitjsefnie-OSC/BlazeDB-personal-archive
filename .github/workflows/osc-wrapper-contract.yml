@@ -1,0 +1,32 @@
+name: osc-wrapper-contract
+
+# Durable contract gate for the shared manual wrappers. Runs only the narrow
+# wrapper contract test whenever either wrapper, the test, or this workflow
+# changes. It builds no project code and runs no suite, preflight, or Tier 0.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/osc-preflight.yml"
+      - ".github/workflows/osc-adv-storage-checklist.yml"
+      - ".github/workflows/osc-wrapper-contract.yml"
+      - "tools/wrapper-contract/test_osc_wrapper_contract.py"
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    name: Wrapper contract test
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out wrapper sources
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run wrapper contract test
+        run: |
+          set -euo pipefail
+          python3 tools/wrapper-contract/test_osc_wrapper_contract.py
