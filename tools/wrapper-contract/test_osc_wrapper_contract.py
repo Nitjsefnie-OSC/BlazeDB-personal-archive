@@ -116,6 +116,21 @@ def make_block(path, remote):
     return block.replace(CLONE_EXPR, f'"{remote}"')
 
 
+def assert_rg_provisioning_before_project_commands(path):
+    lines = path.read_text().splitlines()
+    install = [i for i, line in enumerate(lines) if line.strip() == "sudo apt-get install -y ripgrep"]
+    verify = [i for i, line in enumerate(lines) if line.strip() == "command -v rg"]
+    preflight = [i for i, line in enumerate(lines) if line.strip() == "./Scripts/preflight.sh"]
+    tier0 = [i for i, line in enumerate(lines) if line.strip() == "./dev tier0"]
+    assert len(install) == 1, f"{path.name}: expected exactly one ripgrep provisioning command"
+    assert len(verify) == 1, f"{path.name}: expected exactly one ripgrep presence check"
+    assert len(preflight) == 1, f"{path.name}: expected exactly one preflight command"
+    assert len(tier0) == 1, f"{path.name}: expected exactly one tier0 command"
+    assert install[0] < verify[0] < preflight[0] < tier0[0], (
+        f"{path.name}: ripgrep provisioning/presence check must precede both project commands"
+    )
+
+
 def run_case(block, target, dirty_shim, case_dir):
     work = case_dir / "work"
     work.mkdir()
@@ -195,6 +210,8 @@ def main():
         base = Path(td)
         fx = build_fixture(base)
         for wrapper in WRAPPERS:
+            if wrapper.name == "osc-adv-storage-checklist.yml":
+                assert_rg_provisioning_before_project_commands(wrapper)
             block = make_block(wrapper, fx["remote"])
             for name, target, expect_ok, expect_head, dirty in cases(fx):
                 checks += 1
