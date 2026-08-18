@@ -30,8 +30,53 @@ jobs:
           git config --global --add safe.directory '*'
           git clone --quiet "${{ github.server_url }}/${{ github.repository }}.git" repo
           cd repo
-          git checkout --detach "$TARGET_REF"
-          RESOLVED="$(git rev-parse HEAD)"
+          # Reject option-like input before any Git invocation consumes it.
+          case "$TARGET_REF" in
+            -*)
+              echo "RESOLVE_ERROR: target_ref begins with '-' and is rejected: $TARGET_REF" >&2
+              exit 1
+              ;;
+          esac
+          # Resolve the input explicitly to a commit object: an exact
+          # reachable 40-character SHA, refs/heads/<name>, refs/tags/<name>,
+          # or a unique refs/remotes/origin/<name> match. Zero matches and
+          # multiple distinct commit matches are rejected.
+          RESOLVED=""
+          if [[ "$TARGET_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            if ! RESOLVED="$(git rev-parse --verify --quiet "$TARGET_REF^{commit}")"; then
+              echo "RESOLVE_ERROR: no commit object matches SHA: $TARGET_REF" >&2
+              exit 1
+            fi
+          else
+            case "$TARGET_REF" in
+              refs/heads/*|refs/tags/*|refs/remotes/origin/*)
+                CANDIDATES=("$TARGET_REF")
+                ;;
+              *)
+                CANDIDATES=("refs/heads/$TARGET_REF" "refs/tags/$TARGET_REF" "refs/remotes/origin/$TARGET_REF")
+                ;;
+            esac
+            MATCHES=0
+            for CAND in "${CANDIDATES[@]}"; do
+              if OID="$(git rev-parse --verify --quiet "$CAND^{commit}")"; then
+                MATCHES=$((MATCHES + 1))
+                if [ -z "$RESOLVED" ]; then
+                  RESOLVED="$OID"
+                elif [ "$OID" != "$RESOLVED" ]; then
+                  echo "RESOLVE_ERROR: target_ref resolves to multiple distinct commits: $TARGET_REF" >&2
+                  exit 1
+                fi
+              fi
+            done
+            if [ "$MATCHES" -eq 0 ]; then
+              echo "RESOLVE_ERROR: no branch, tag, or origin branch matches: $TARGET_REF" >&2
+              exit 1
+            fi
+          fi
+          # Detach only the resolved hexadecimal commit SHA. It is a verified
+          # rev-parse object ID, so it cannot be parsed as an option; a '--'
+          # here would instead reinterpret it as a pathspec.
+          git checkout --detach "$RESOLVED"
           test "${#RESOLVED}" -eq 40
           test "$(git rev-parse HEAD)" = "$RESOLVED"
           echo "PROVENANCE_REQUESTED<<REQUESTED_EOF"
@@ -40,7 +85,14 @@ jobs:
           echo "PROVENANCE_RESOLVED=$RESOLVED"
           git log -1 --format='PROVENANCE_SUBJECT=%s'
           echo "PROVENANCE_TREE=$(git rev-parse HEAD^{tree})"
-          echo "PROVENANCE_DIRTY=[$(git status --porcelain)]"
+          DIRTY="$(git status --porcelain --untracked-files=all)"
+          if [ -n "$DIRTY" ]; then
+            echo "PROVENANCE_CLEAN=no"
+            echo "CLEAN_TREE_ERROR: working tree is dirty after checkout of $RESOLVED:" >&2
+            printf '%s\n' "$DIRTY" >&2
+            exit 1
+          fi
+          echo "PROVENANCE_CLEAN=yes (git status --porcelain --untracked-files=all is empty)"
 
       - name: Setup Swift 6.2
         uses: swift-actions/setup-swift@v2
